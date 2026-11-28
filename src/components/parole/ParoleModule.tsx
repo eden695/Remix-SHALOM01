@@ -614,7 +614,7 @@ export const ParoleModule: React.FC = () => {
             Parole Divine & Enregistrements
           </h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Enregistrez, écoutez et archivez vos prédications, exhortations et enseignements hors-ligne
+            Enregistrez, écoutez et archivez vos prédications, exhortations et enseignements sur votre appareil
           </p>
         </div>
 

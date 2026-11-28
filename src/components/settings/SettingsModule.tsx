@@ -789,7 +789,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
     if (typeof window !== 'undefined' && window.location.protocol === 'file:') {
       setUpdateCheckStatus('up-to-date');
       setUpdateCheckMessage(
-        `Application APK autonome installée (v${__SHALOM_APP_VERSION__}) — Prête hors ligne sur votre téléphone.`
+        `Application installée (v${__SHALOM_APP_VERSION__}) — Prête sur votre téléphone.`
       );
       return;
     }
@@ -946,7 +946,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
       ? 'Tablette'
       : 'Grand écran';
 
-  const diagnosticSummary = `SHALOM v${__SHALOM_APP_VERSION__} (${__SHALOM_BUILD_DATE__}) | Écran: ${deviceCategoryLabel} (${viewportWidth}px) | Stockage: ${storageStats.usageMB} Mo | Mode: ${isDarkMode ? 'Sombre' : 'Clair'} | Réseau: ${isOnline ? 'En ligne' : 'Hors ligne'}`;
+  const diagnosticSummary = `SHALOM v${__SHALOM_APP_VERSION__} (${__SHALOM_BUILD_DATE__}) | Écran: ${deviceCategoryLabel} (${viewportWidth}px) | Stockage: ${storageStats.usageMB} Mo | Mode: ${isDarkMode ? 'Sombre' : 'Clair'} | État: ${isOnline ? 'Connecté' : 'Local'}`;
 
   const supportPayload: SharePayload = {
     title: 'Support / Retour SHALOM',
@@ -1067,7 +1067,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
               } else if (cat.id === 'sharing') {
                 statusSummary = `WhatsApp, Gmail & Réseaux (${prefs.preferredShareChannel})`;
               } else if (cat.id === 'about') {
-                statusSummary = `v${__SHALOM_APP_VERSION__} · ${isOnline ? 'En ligne' : 'Hors ligne'}`;
+                statusSummary = `v${__SHALOM_APP_VERSION__} · ${__SHALOM_BUILD_DATE__}`;
               }
 
               return (
@@ -2073,7 +2073,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                 </div>
 
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  « Vider uniquement le cache » efface les fichiers temporaires hors-ligne sans jamais supprimer vos données personnelles.
+                  « Vider uniquement le cache » efface les fichiers temporaires sans jamais supprimer vos données personnelles.
                 </p>
 
                 {storageActionMessage && (
@@ -2137,29 +2137,29 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
             </div>
           </div>
 
-          {/* Synchronisation automatique & Mode hors ligne */}
+          {/* Synchronisation automatique & Données locales */}
           <div className="p-5 rounded-2xl bg-white dark:bg-[#0c1631] border border-slate-200/80 dark:border-slate-800/80 space-y-4 shadow-xs">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-blue-700 dark:text-blue-400 font-bold text-xs uppercase tracking-wider">
                 <RefreshCw className={`w-4 h-4 ${syncState.status === 'syncing' ? 'animate-spin' : ''}`} />
-                <span>Synchronisation Automatique & Mode Hors Ligne</span>
+                <span>Synchronisation Automatique & Données Locales</span>
               </div>
               <span
                 className={`px-2.5 py-1 rounded-lg text-[11px] font-bold ${
                   !syncState.isOnline
-                    ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/50 dark:text-amber-300'
+                    ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/50 dark:text-blue-300'
                     : !syncState.serverReachable && syncState.serverSupported
                     ? 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
                     : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300'
                 }`}
               >
                 {!syncState.isOnline
-                  ? 'Hors ligne (file IndexedDB active)'
+                  ? 'Stockage local actif'
                   : !syncState.serverReachable && syncState.serverSupported
-                  ? 'Serveur inaccessible (mode local)'
+                  ? 'Stockage local actif'
                   : syncState.status === 'syncing'
                   ? 'Synchronisation...'
-                  : 'En ligne & synchronisé'}
+                  : 'Synchronisé'}
               </span>
             </div>
 
@@ -2828,7 +2828,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                   G. Informations sur SHALOM
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Compagnon spirituel autonome · 100 % hors ligne sur cet appareil
+                  Compagnon spirituel personnel · Vos données restent sur cet appareil
                 </p>
               </div>
             </div>
@@ -2849,17 +2849,17 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
               </div>
 
               <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800">
-                <span className="text-[11px] text-slate-500 block">État de connexion</span>
+                <span className="text-[11px] text-slate-500 block">Fonctionnement</span>
                 <div className="flex items-center gap-1.5 mt-0.5 font-bold">
                   {isOnline ? (
                     <>
                       <Wifi className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                      <span className="text-emerald-700 dark:text-emerald-300">En ligne (connecté)</span>
+                      <span className="text-emerald-700 dark:text-emerald-300">Connecté</span>
                     </>
                   ) : (
                     <>
-                      <WifiOff className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                      <span className="text-amber-700 dark:text-amber-300">Hors ligne (fonctionnel)</span>
+                      <WifiOff className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                      <span className="text-blue-700 dark:text-blue-300">Autonome (appareil)</span>
                     </>
                   )}
                 </div>
@@ -2885,7 +2885,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                   </span>
                   <span className="text-[11px] text-slate-600 dark:text-slate-300">
                     {isPwaInstallable
-                      ? 'Ajoutez SHALOM sur votre écran d’accueil pour un accès direct même hors ligne.'
+                      ? 'Ajoutez SHALOM sur votre écran d’accueil pour un accès direct à tout moment.'
                       : 'Dans Safari, touchez Partager puis « Sur l’écran d’accueil » pour installer SHALOM.'}
                   </span>
                 </div>

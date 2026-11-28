@@ -137,7 +137,7 @@ export const Header: React.FC<HeaderProps> = ({
           <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed text-left">
             1. Touchez l’icône <strong>Partager</strong> dans Safari.<br />
             2. Touchez <strong>Sur l’écran d’accueil</strong>.<br />
-            3. Accédez à SHALOM même hors-ligne.
+            3. Accédez à SHALOM directement depuis votre écran d’accueil.
           </p>
           <button
             type="button"

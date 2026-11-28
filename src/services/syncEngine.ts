@@ -160,7 +160,7 @@ class SyncEngine {
       isOnline: false,
       status: 'offline',
       justSynced: false,
-      lastMessage: 'Mode hors ligne actif',
+      lastMessage: 'Données enregistrées sur l’appareil.',
     });
   };
 
@@ -454,8 +454,8 @@ class SyncEngine {
         pendingCount: remainingCount,
         justSynced: false,
         lastMessage: navigator.onLine
-          ? 'Serveur inaccessible — vos données restent disponibles localement.'
-          : 'Mode hors ligne actif.',
+          ? 'Serveur inaccessible — vos données restent disponibles sur l’appareil.'
+          : 'Données enregistrées sur l’appareil.',
       });
       return false;
     }

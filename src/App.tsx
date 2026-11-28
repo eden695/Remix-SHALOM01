@@ -21,7 +21,7 @@ import { MessagingModule } from './components/messaging/MessagingModule';
 import { SettingsModule } from './components/settings/SettingsModule';
 import { LockModal } from './components/security/LockModal';
 import { StoredMediaViewer } from './components/common/MediaAttachment';
-import { OfflineSyncBanner } from './components/common/OfflineSyncBanner';
+import { useOnlineSync } from './hooks/useOnlineSync';
 import {
   getSecurityConfig,
   isAppSessionUnlocked,
@@ -68,6 +68,7 @@ function ShalomAppShell({
   const { t, lang } = useLanguage();
   const isEn = lang === 'en';
   const { activeTab, canGoBack, navigateTo, goBack, goHome } = useNavigation();
+  useOnlineSync();
 
   const [pendingFeatureUnlock, setPendingFeatureUnlock] = useState<{
     tab: string;
@@ -371,8 +372,6 @@ function ShalomAppShell({
         activeTab={activeTab}
         onReturnToParole={() => handleSelectTab('parole')}
       />
-
-      <OfflineSyncBanner />
 
       <BottomNav
         activeTab={activeTab}

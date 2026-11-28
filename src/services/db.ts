@@ -94,10 +94,112 @@ export interface SyncMetaRecord {
 
 class ShalomDB {
   private dbPromise: Promise<IDBDatabase> | null = null;
+  private useFallbackStore = false;
+  private memoryStore = new Map<string, Array<{ id: string } & Record<string, unknown>>>();
+  private fallbackSeeded = false;
 
   private notifySyncQueued(): void {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new Event('shalom-sync-queued'));
+    }
+  }
+
+  private readFallbackList<T extends { id: string }>(storeName: StoreName): T[] {
+    if (this.memoryStore.has(storeName)) {
+      return (this.memoryStore.get(storeName) || []) as unknown as T[];
+    }
+    try {
+      const raw = localStorage.getItem(`shalom_fb_${storeName}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as T[];
+        if (Array.isArray(parsed)) {
+          this.memoryStore.set(storeName, parsed as unknown as Array<{ id: string } & Record<string, unknown>>);
+          return parsed;
+        }
+      }
+    } catch {
+      // ignore restricted localStorage
+    }
+    this.memoryStore.set(storeName, []);
+    return [];
+  }
+
+  private writeFallbackList<T extends { id: string }>(storeName: StoreName, list: T[]): void {
+    this.memoryStore.set(storeName, list as unknown as Array<{ id: string } & Record<string, unknown>>);
+    try {
+      localStorage.setItem(`shalom_fb_${storeName}`, JSON.stringify(list));
+    } catch {
+      // keep in memory if quota/storage is blocked
+    }
+  }
+
+  private ensureFallbackSeeded(): void {
+    if (this.fallbackSeeded) return;
+    this.fallbackSeeded = true;
+    const profiles = this.readFallbackList<UserProfile>(STORES.PROFILES);
+    if (profiles.length === 0) {
+      this.writeFallbackList(STORES.PROFILES, [
+        {
+          id: 'user_main',
+          fullName: 'Utilisateur',
+          phone: '',
+          email: '',
+          theme: 'light',
+          language: 'fr',
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+    }
+    const templates = this.readFallbackList<MessageTemplate>(STORES.MESSAGE_TEMPLATES);
+    if (templates.length === 0) {
+      this.writeFallbackList(STORES.MESSAGE_TEMPLATES, [
+        {
+          id: 'tpl_encouragement',
+          title: 'Parole d’encouragement',
+          category: 'encouragement',
+          content:
+            '« Que le Dieu de l’espérance vous remplisse de toute joie et de toute paix dans la foi » (Romains 15:13). Bon courage, je prie pour toi !',
+        },
+        {
+          id: 'tpl_demande_priere',
+          title: 'Partager un sujet de prière',
+          category: 'demande_priere',
+          content:
+            'Bonjour, je voulais te confier un sujet de prière cette semaine. Merci pour ton soutien dans la prière !',
+        },
+        {
+          id: 'tpl_remerciement',
+          title: 'Remerciement fraternel',
+          category: 'remerciement',
+          content:
+            'Merci infiniment pour ton soutien et tes prières. Que le Seigneur te bénisse abondamment !',
+        },
+        {
+          id: 'tpl_anniversaire',
+          title: 'Vœux d’anniversaire',
+          category: 'anniversaire',
+          content:
+            'Joyeux anniversaire béni ! Que le Seigneur couronne cette nouvelle année de vie de paix, de santé et de grâce.',
+        },
+        {
+          id: 'tpl_temoignage',
+          title: 'Partager un témoignage',
+          category: 'temoignage',
+          content:
+            'Bonjour, je voulais partager avec toi une grâce du Seigneur. À Lui toute la gloire !',
+        },
+      ]);
+    }
+  }
+
+  private async tryOpenIDB(): Promise<IDBDatabase | null> {
+    if (this.useFallbackStore) return null;
+    try {
+      return await this.openDB();
+    } catch {
+      this.useFallbackStore = true;
+      this.ensureFallbackSeeded();
+      return null;
     }
   }
 
@@ -180,7 +282,10 @@ class ShalomDB {
   }
 
   async getAll<T>(storeName: StoreName): Promise<T[]> {
-    const db = await this.openDB();
+    const db = await this.tryOpenIDB();
+    if (!db) {
+      return this.readFallbackList<{ id: string }>(storeName) as unknown as T[];
+    }
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(storeName, 'readonly');
       const store = transaction.objectStore(storeName);
@@ -191,7 +296,11 @@ class ShalomDB {
   }
 
   async getById<T>(storeName: StoreName, id: string): Promise<T | null> {
-    const db = await this.openDB();
+    const db = await this.tryOpenIDB();
+    if (!db) {
+      const found = this.readFallbackList<{ id: string }>(storeName).find((item) => item.id === id);
+      return (found as unknown as T) || null;
+    }
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(storeName, 'readonly');
       const store = transaction.objectStore(storeName);
@@ -202,8 +311,38 @@ class ShalomDB {
   }
 
   async put<T extends { id: string }>(storeName: StoreName, item: T): Promise<T> {
-    const db = await this.openDB();
+    const db = await this.tryOpenIDB();
     const shouldQueue = SYNCABLE_STORE_SET.has(storeName);
+    if (!db) {
+      const list = this.readFallbackList<T>(storeName);
+      const nextList = [...list.filter((existing) => existing.id !== item.id), item];
+      this.writeFallbackList(storeName, nextList);
+      if (shouldQueue) {
+        const now = new Date().toISOString();
+        const itemRecord = item as unknown as Record<string, unknown>;
+        const updatedAt =
+          typeof itemRecord.updatedAt === 'string' && itemRecord.updatedAt
+            ? itemRecord.updatedAt
+            : now;
+        const qList = this.readFallbackList<SyncQueueEntry>(STORES.SYNC_QUEUE);
+        const entry: SyncQueueEntry = {
+          id: `${storeName}::${item.id}`,
+          storeName,
+          recordId: item.id,
+          operation: 'upsert',
+          payload: itemRecord,
+          updatedAt,
+          createdAt: now,
+          attempts: 0,
+        };
+        this.writeFallbackList(STORES.SYNC_QUEUE, [
+          ...qList.filter((q) => q.id !== entry.id),
+          entry,
+        ]);
+        this.notifySyncQueued();
+      }
+      return item;
+    }
     const storeNames = shouldQueue ? [storeName, STORES.SYNC_QUEUE] : [storeName];
 
     return new Promise((resolve, reject) => {
@@ -240,8 +379,34 @@ class ShalomDB {
   }
 
   async deleteItem(storeName: StoreName, id: string): Promise<boolean> {
-    const db = await this.openDB();
+    const db = await this.tryOpenIDB();
     const shouldQueue = SYNCABLE_STORE_SET.has(storeName);
+    if (!db) {
+      const list = this.readFallbackList<{ id: string }>(storeName);
+      this.writeFallbackList(
+        storeName,
+        list.filter((item) => item.id !== id)
+      );
+      if (shouldQueue) {
+        const now = new Date().toISOString();
+        const qList = this.readFallbackList<SyncQueueEntry>(STORES.SYNC_QUEUE);
+        const entry: SyncQueueEntry = {
+          id: `${storeName}::${id}`,
+          storeName,
+          recordId: id,
+          operation: 'delete',
+          updatedAt: now,
+          createdAt: now,
+          attempts: 0,
+        };
+        this.writeFallbackList(STORES.SYNC_QUEUE, [
+          ...qList.filter((q) => q.id !== entry.id),
+          entry,
+        ]);
+        this.notifySyncQueued();
+      }
+      return true;
+    }
     const storeNames = shouldQueue ? [storeName, STORES.SYNC_QUEUE] : [storeName];
 
     return new Promise((resolve, reject) => {
@@ -272,8 +437,36 @@ class ShalomDB {
 
   async deleteItems(storeName: StoreName, ids: string[]): Promise<number> {
     if (ids.length === 0) return 0;
-    const db = await this.openDB();
+    const db = await this.tryOpenIDB();
     const shouldQueue = SYNCABLE_STORE_SET.has(storeName);
+    if (!db) {
+      const idSet = new Set(ids);
+      const list = this.readFallbackList<{ id: string }>(storeName);
+      this.writeFallbackList(
+        storeName,
+        list.filter((item) => !idSet.has(item.id))
+      );
+      if (shouldQueue) {
+        const now = new Date().toISOString();
+        const qList = this.readFallbackList<SyncQueueEntry>(STORES.SYNC_QUEUE);
+        const deletedKeys = new Set(ids.map((id) => `${storeName}::${id}`));
+        const nextEntries: SyncQueueEntry[] = ids.map((id) => ({
+          id: `${storeName}::${id}`,
+          storeName,
+          recordId: id,
+          operation: 'delete',
+          updatedAt: now,
+          createdAt: now,
+          attempts: 0,
+        }));
+        this.writeFallbackList(STORES.SYNC_QUEUE, [
+          ...qList.filter((q) => !deletedKeys.has(q.id)),
+          ...nextEntries,
+        ]);
+        this.notifySyncQueued();
+      }
+      return ids.length;
+    }
     const storeNames = shouldQueue ? [storeName, STORES.SYNC_QUEUE] : [storeName];
 
     return new Promise((resolve, reject) => {
@@ -307,7 +500,12 @@ class ShalomDB {
   }
 
   async putFromSync<T extends { id: string }>(storeName: StoreName, item: T): Promise<T> {
-    const db = await this.openDB();
+    const db = await this.tryOpenIDB();
+    if (!db) {
+      const list = this.readFallbackList<T>(storeName);
+      this.writeFallbackList(storeName, [...list.filter((existing) => existing.id !== item.id), item]);
+      return item;
+    }
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(storeName, 'readwrite');
       const request = transaction.objectStore(storeName).put(item);
@@ -317,7 +515,15 @@ class ShalomDB {
   }
 
   async deleteItemFromSync(storeName: StoreName, id: string): Promise<boolean> {
-    const db = await this.openDB();
+    const db = await this.tryOpenIDB();
+    if (!db) {
+      const list = this.readFallbackList<{ id: string }>(storeName);
+      this.writeFallbackList(
+        storeName,
+        list.filter((item) => item.id !== id)
+      );
+      return true;
+    }
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(storeName, 'readwrite');
       const request = transaction.objectStore(storeName).delete(id);
@@ -333,7 +539,16 @@ class ShalomDB {
 
   async removeSyncQueueItems(ids: string[]): Promise<void> {
     if (ids.length === 0) return;
-    const db = await this.openDB();
+    const db = await this.tryOpenIDB();
+    if (!db) {
+      const idSet = new Set(ids);
+      const qList = this.readFallbackList<SyncQueueEntry>(STORES.SYNC_QUEUE);
+      this.writeFallbackList(
+        STORES.SYNC_QUEUE,
+        qList.filter((item) => !idSet.has(item.id))
+      );
+      return;
+    }
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(STORES.SYNC_QUEUE, 'readwrite');
       const store = transaction.objectStore(STORES.SYNC_QUEUE);
@@ -345,7 +560,20 @@ class ShalomDB {
 
   async markSyncQueueError(ids: string[], errorMessage: string): Promise<void> {
     if (ids.length === 0) return;
-    const db = await this.openDB();
+    const db = await this.tryOpenIDB();
+    if (!db) {
+      const idSet = new Set(ids);
+      const qList = this.readFallbackList<SyncQueueEntry>(STORES.SYNC_QUEUE);
+      this.writeFallbackList(
+        STORES.SYNC_QUEUE,
+        qList.map((item) =>
+          idSet.has(item.id)
+            ? { ...item, attempts: (item.attempts || 0) + 1, lastError: errorMessage }
+            : item
+        )
+      );
+      return;
+    }
     return new Promise((resolve) => {
       const transaction = db.transaction(STORES.SYNC_QUEUE, 'readwrite');
       const store = transaction.objectStore(STORES.SYNC_QUEUE);
@@ -372,7 +600,15 @@ class ShalomDB {
   }
 
   async saveSyncMeta(meta: SyncMetaRecord): Promise<SyncMetaRecord> {
-    const db = await this.openDB();
+    const db = await this.tryOpenIDB();
+    if (!db) {
+      const list = this.readFallbackList<SyncMetaRecord>(STORES.SYNC_META);
+      this.writeFallbackList(STORES.SYNC_META, [
+        ...list.filter((item) => item.id !== meta.id),
+        meta,
+      ]);
+      return meta;
+    }
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(STORES.SYNC_META, 'readwrite');
       const request = transaction.objectStore(STORES.SYNC_META).put(meta);
@@ -382,9 +618,37 @@ class ShalomDB {
   }
 
   async enqueueAllLocalRecordsForSync(): Promise<number> {
-    const db = await this.openDB();
+    const db = await this.tryOpenIDB();
     const now = new Date().toISOString();
     let count = 0;
+
+    if (!db) {
+      const existingQ = this.readFallbackList<SyncQueueEntry>(STORES.SYNC_QUEUE);
+      const qMap = new Map(existingQ.map((q) => [q.id, q]));
+      for (const storeName of SYNCABLE_STORES) {
+        const items = this.readFallbackList<{ id: string; updatedAt?: string }>(storeName);
+        items.forEach((item) => {
+          const record = item as unknown as Record<string, unknown>;
+          const updatedAt =
+            typeof item.updatedAt === 'string' && item.updatedAt ? item.updatedAt : now;
+          const entry: SyncQueueEntry = {
+            id: `${storeName}::${item.id}`,
+            storeName,
+            recordId: item.id,
+            operation: 'upsert',
+            payload: record,
+            updatedAt,
+            createdAt: now,
+            attempts: 0,
+          };
+          qMap.set(entry.id, entry);
+          count++;
+        });
+      }
+      this.writeFallbackList(STORES.SYNC_QUEUE, Array.from(qMap.values()));
+      if (count > 0) this.notifySyncQueued();
+      return count;
+    }
 
     for (const storeName of SYNCABLE_STORES) {
       const items = await this.getAll<{ id: string; updatedAt?: string }>(storeName);
@@ -436,7 +700,23 @@ class ShalomDB {
   async saveMediaBlob(id: string, blob: Blob, overrideMimeType?: string): Promise<string> {
     const buffer = await blob.arrayBuffer();
     const mimeType = overrideMimeType || blob.type || 'application/octet-stream';
-    const db = await this.openDB();
+    const db = await this.tryOpenIDB();
+    if (!db) {
+      const dataUrl = await new Promise<string>((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+        reader.onerror = () => resolve('');
+        reader.readAsDataURL(new Blob([buffer], { type: mimeType }));
+      });
+      const list = this.readFallbackList<{ id: string; dataUrl: string; mimeType: string; size: number; updatedAt: string }>(
+        STORES.MEDIA_BLOBS
+      );
+      this.writeFallbackList(STORES.MEDIA_BLOBS, [
+        ...list.filter((item) => item.id !== id),
+        { id, dataUrl, mimeType, size: buffer.byteLength, updatedAt: new Date().toISOString() },
+      ]);
+      return id;
+    }
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(STORES.MEDIA_BLOBS, 'readwrite');
       const store = transaction.objectStore(STORES.MEDIA_BLOBS);
@@ -453,7 +733,21 @@ class ShalomDB {
   }
 
   async getMediaBlob(id: string): Promise<Blob | null> {
-    const db = await this.openDB();
+    const db = await this.tryOpenIDB();
+    if (!db) {
+      const list = this.readFallbackList<{ id: string; dataUrl?: string; mimeType?: string }>(STORES.MEDIA_BLOBS);
+      const found = list.find((item) => item.id === id);
+      if (!found || !found.dataUrl) return null;
+      try {
+        const parts = found.dataUrl.split(',');
+        const bin = atob(parts[1] || '');
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return new Blob([bytes], { type: found.mimeType || 'application/octet-stream' });
+      } catch {
+        return null;
+      }
+    }
     return new Promise((resolve, reject) => {
       const transaction = db.transaction(STORES.MEDIA_BLOBS, 'readonly');
       const store = transaction.objectStore(STORES.MEDIA_BLOBS);
@@ -590,7 +884,7 @@ class ShalomDB {
   }
 
   async exportBackup(includeMediaBlobs = false): Promise<string> {
-    await this.openDB();
+    await this.tryOpenIDB();
     const backupData: Record<string, unknown> = {
       app: 'SHALOM',
       version: '3.0.0',

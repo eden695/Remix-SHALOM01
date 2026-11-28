@@ -70,8 +70,6 @@ function shalomOfflineUniversalPlugin(): Plugin {
         './pwa-maskable-512x512.png',
         './apple-touch-icon.png',
         './shalom_logo.jpg',
-        './shalom_logo_512x512.png',
-        './shalom_logo_512x512.jpg',
         './icon.png',
       ].filter((assetRel) => {
         if (assetRel === './') return true;
@@ -79,18 +77,37 @@ function shalomOfflineUniversalPlugin(): Plugin {
       });
 
       const bundledAssets = collectRelativeFiles(path.join(outDir, 'assets'), outDir).sort();
-      const allAssets = Array.from(new Set([...coreAssets, ...bundledAssets]));
+      const essentialCodeAssets = bundledAssets.filter(
+        (rel) => rel.endsWith('.js') || rel.endsWith('.css')
+      );
+      const coreShellAssets = Array.from(new Set([...coreAssets, ...essentialCodeAssets]));
+
+      const essentialFontAssets = bundledAssets.filter(
+        (rel) => rel.includes('-latin-') && rel.endsWith('.woff2')
+      );
+      const secondaryStaticAssets = [
+        './shalom_logo_512x512.png',
+        './shalom_logo_512x512.jpg',
+      ].filter((assetRel) => fs.existsSync(path.join(outDir, assetRel.replace('./', ''))));
+
+      const allAssets = Array.from(
+        new Set([...coreShellAssets, ...essentialFontAssets, ...secondaryStaticAssets])
+      );
 
       const manifestHash = crypto
         .createHash('sha1')
-        .update(allAssets.join('|'))
+        .update([...allAssets, ...bundledAssets].join('|'))
         .digest('hex')
         .slice(0, 8);
 
       let swContent = fs.readFileSync(swPath, 'utf8');
       swContent = swContent.replace(
         /const CACHE_NAME = 'shalom-cache-[^']+';/,
-        `const CACHE_NAME = 'shalom-cache-v13-${manifestHash}';`
+        `const CACHE_NAME = 'shalom-cache-v15-${manifestHash}';`
+      );
+      swContent = swContent.replace(
+        /const CORE_ASSETS_TO_CACHE = \[[\s\S]*?\];/,
+        `const CORE_ASSETS_TO_CACHE = ${JSON.stringify(coreShellAssets, null, 2)};`
       );
       swContent = swContent.replace(
         /const ASSETS_TO_CACHE = \[[\s\S]*?\];/,
