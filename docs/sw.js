@@ -1,14 +1,18 @@
-// Service Worker for SHALOM - Full Offline Mobile & Desktop Support
-const CACHE_NAME = 'shalom-cache-v13-e68df3c5';
+// Service Worker for SHALOM - Full Offline PWA, Fast Timeout Fallback & Background Sync
+const CACHE_NAME = 'shalom-cache-v13-19da9417';
 const ASSETS_TO_CACHE = [
   "./",
   "./index.html",
   "./manifest.json",
+  "./pwa-192x192.png",
+  "./pwa-512x512.png",
+  "./pwa-maskable-512x512.png",
+  "./apple-touch-icon.png",
   "./shalom_logo.jpg",
   "./shalom_logo_512x512.png",
   "./shalom_logo_512x512.jpg",
   "./icon.png",
-  "./assets/index-C8tHEs-i.js",
+  "./assets/index-Cr2ot5IQ.js",
   "./assets/outfit-latin-500-normal-ClnHRwRh.woff",
   "./assets/outfit-latin-500-normal-DKnIMDSk.woff2",
   "./assets/outfit-latin-600-normal-B7SfZ07L.woff2",
@@ -73,13 +77,23 @@ const ASSETS_TO_CACHE = [
   "./assets/plus-jakarta-sans-vietnamese-600-normal-Y4VTTRme.woff2",
   "./assets/plus-jakarta-sans-vietnamese-700-normal-BCh_uG_5.woff",
   "./assets/plus-jakarta-sans-vietnamese-700-normal-CV6qDkkj.woff2",
-  "./assets/style-kjj-sQ9s.css"
+  "./assets/style-CFrG2uig.css"
 ];
 
-function fetchWithTimeout(request, timeoutMs = 1500) {
+function fetchWithTimeout(request, timeoutMs = 1500, cacheMode = 'no-store') {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('network-timeout')), timeoutMs);
-    fetch(request, { cache: 'no-store' })
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = setTimeout(() => {
+      if (controller) controller.abort();
+      reject(new Error('network-timeout'));
+    }, timeoutMs);
+
+    const options = { cache: cacheMode };
+    if (controller) {
+      options.signal = controller.signal;
+    }
+
+    fetch(request, options)
       .then((res) => {
         clearTimeout(timer);
         resolve(res);
@@ -106,12 +120,12 @@ self.addEventListener('install', (event) => {
       await Promise.allSettled(
         ASSETS_TO_CACHE.map(async (assetUrl) => {
           try {
-            const response = await fetch(assetUrl, { cache: 'reload' });
+            const response = await fetchWithTimeout(assetUrl, 3000, 'reload');
             if (response && response.ok) {
               await cache.put(assetUrl, response);
             }
-          } catch (err) {
-            console.warn('Pre-cache skipped for:', assetUrl, err);
+          } catch {
+            // Non-blocking: skip unreachable asset during pre-cache
           }
         })
       );
@@ -142,26 +156,56 @@ self.addEventListener('message', (event) => {
   }
 });
 
+// Background Sync: notify all open SHALOM clients when connectivity returns
+self.addEventListener('sync', (event) => {
+  if (event.tag === 'shalom-outbox-sync') {
+    event.waitUntil(
+      self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+        clients.forEach((client) => {
+          client.postMessage({ type: 'SHALOM_TRIGGER_SYNC' });
+        });
+      })
+    );
+  }
+});
+
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
 
   const url = new URL(event.request.url);
   if (!url.protocol.startsWith('http') || url.origin !== self.location.origin) return;
 
+  // Never intercept API calls (handled with non-blocking AbortController + IndexedDB queue)
+  // or Vite HMR/dev internals
   if (
     url.pathname.startsWith('/api/') ||
     url.pathname.includes('/@vite') ||
     url.pathname.includes('/@react-refresh') ||
-    url.pathname.includes('/src/') ||
-    url.pathname.includes('/node_modules/')
+    url.pathname.includes('hot-update')
   ) {
+    return;
+  }
+
+  // In dev mode, Vite serves /src/ and /node_modules/ modules: NetworkFirst with fast timeout & cache fallback
+  if (url.pathname.includes('/src/') || url.pathname.includes('/node_modules/')) {
+    event.respondWith(
+      fetchWithTimeout(event.request, 2000, 'default')
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.ok) {
+            const copy = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+          }
+          return networkResponse;
+        })
+        .catch(() => caches.match(event.request).then((cached) => cached || Response.error()))
+    );
     return;
   }
 
   // Navigation / HTML: Fast-timeout NetworkFirst with instant offline cache fallback
   if (event.request.mode === 'navigate' || url.pathname.endsWith('.html') || url.pathname.endsWith('/')) {
     event.respondWith(
-      fetchWithTimeout(event.request, 1500)
+      fetchWithTimeout(event.request, 1500, 'no-store')
         .then((networkResponse) => {
           if (networkResponse && networkResponse.ok) {
             const copy = networkResponse.clone();
@@ -179,12 +223,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Hashed assets (JS, CSS, WOFF2 fonts): CacheFirst for instant offline boot
+  // Hashed production assets (JS, CSS, WOFF2 fonts): CacheFirst for instant offline boot
   if (url.pathname.includes('/assets/')) {
     event.respondWith(
       caches.match(event.request, { ignoreSearch: true }).then((cachedResponse) => {
         if (cachedResponse) return cachedResponse;
-        return fetch(event.request)
+        return fetchWithTimeout(event.request, 3000, 'default')
           .then((networkResponse) => {
             if (networkResponse && networkResponse.ok) {
               const copy = networkResponse.clone();
@@ -198,12 +242,11 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Other local assets (manifest, logos, icons): CacheFirst/Network fallback
+  // Other local assets (manifest, logos, icons): Stale-While-Revalidate with timeout
   event.respondWith(
     caches.match(event.request, { ignoreSearch: true }).then((cachedResponse) => {
       if (cachedResponse) {
-        // Refresh silently in background if online
-        fetch(event.request)
+        fetchWithTimeout(event.request, 2500, 'default')
           .then((networkResponse) => {
             if (networkResponse && networkResponse.ok) {
               caches.open(CACHE_NAME).then((cache) => cache.put(event.request, networkResponse));
@@ -212,7 +255,7 @@ self.addEventListener('fetch', (event) => {
           .catch(() => {});
         return cachedResponse;
       }
-      return fetch(event.request)
+      return fetchWithTimeout(event.request, 3000, 'default')
         .then((networkResponse) => {
           if (networkResponse && networkResponse.ok) {
             const copy = networkResponse.clone();
