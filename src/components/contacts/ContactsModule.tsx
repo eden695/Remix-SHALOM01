@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { dbService, STORES } from '../../services/db';
 import { importContactsFromVcfOrCsv } from '../../services/phoneContacts';
+import { getLocalTodayStr } from '../../services/notifications';
 import { useShalomDB } from '../../hooks/useShalomDB';
 import { Contact, ContactCategory } from '../../types';
 import { Modal } from '../common/Modal';
@@ -223,7 +224,7 @@ export const ContactsModule: React.FC<ContactsModuleProps> = ({ onStartCampaignW
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8' });
     await downloadBlobSafe(
       blob,
-      `contacts_shalom_${new Date().toISOString().split('T')[0]}.csv`
+      `contacts_shalom_${getLocalTodayStr()}.csv`
     );
     setIsExportConfirmOpen(false);
     setStatusMessage(`${contacts.length} contact(s) exporté(s) au format CSV.`);

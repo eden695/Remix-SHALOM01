@@ -20,6 +20,7 @@ import { useShalomDB } from '../../hooks/useShalomDB';
 import { dbService, STORES } from '../../services/db';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useModuleSubView } from '../../contexts/NavigationContext';
+import { getLocalTodayStr } from '../../services/notifications';
 import {
   WeeklyAltarDay,
   LifeChangeGoal,
@@ -367,7 +368,7 @@ export const AltarModule: React.FC = () => {
   const handleMarkPrayedToday = async (person: IntercessionPerson) => {
     await dbService.put(STORES.INTERCESSION_PEOPLE, {
       ...person,
-      lastPrayedAt: new Date().toISOString().split('T')[0],
+      lastPrayedAt: getLocalTodayStr(),
     });
     reloadData();
   };
@@ -384,7 +385,7 @@ export const AltarModule: React.FC = () => {
       title: commitmentTitle.trim(),
       category: commitmentCategory,
       frequency: commitmentFreq.trim() || (isEn ? 'Daily' : 'Quotidien'),
-      startDate: new Date().toISOString().split('T')[0],
+      startDate: getLocalTodayStr(),
       isActive: true,
       notes: commitmentNotes.trim(),
       ...mediaMeta,

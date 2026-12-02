@@ -52,12 +52,15 @@ const TestimonyMediaPreview: React.FC<{
     let active = true;
     let objUrl: string | null = null;
     if (blobKey) {
-      dbService.getMediaBlob(blobKey).then((blob) => {
-        if (active && blob) {
-          objUrl = URL.createObjectURL(blob);
-          setUrl(objUrl);
-        }
-      });
+      dbService
+        .getMediaBlob(blobKey)
+        .then((blob) => {
+          if (active && blob) {
+            objUrl = URL.createObjectURL(blob);
+            setUrl(objUrl);
+          }
+        })
+        .catch(() => {});
     }
     return () => {
       active = false;
@@ -306,7 +309,7 @@ export const PrayerModule: React.FC<PrayerModuleProps> = ({
     const updated: PrayerItem = {
       ...prayer,
       status: 'exaucee',
-      answeredAt: now.split('T')[0],
+      answeredAt: getLocalTodayStr(),
       updatedAt: now,
     };
     await dbService.put(STORES.PRAYERS, updated);
@@ -360,7 +363,7 @@ export const PrayerModule: React.FC<PrayerModuleProps> = ({
       updatedAt: now,
       answeredAt:
         prayerForm.status === 'exaucee'
-          ? editingPrayer?.answeredAt || now.split('T')[0]
+          ? editingPrayer?.answeredAt || getLocalTodayStr()
           : undefined,
       ...mediaMeta,
     };
@@ -414,7 +417,7 @@ export const PrayerModule: React.FC<PrayerModuleProps> = ({
 
   const handleAddEvolution = async () => {
     if (!evolutionPrayer || !evolutionNote.trim()) return;
-    const now = new Date().toISOString().split('T')[0];
+    const now = getLocalTodayStr();
     const updatedHistory = [
       ...(evolutionPrayer.history || []),
       { date: now, text: evolutionNote.trim() },
@@ -462,7 +465,7 @@ export const PrayerModule: React.FC<PrayerModuleProps> = ({
       id: `test_${Date.now()}`,
       title: testimonyForm.title.trim(),
       content: testimonyForm.content.trim(),
-      date: new Date().toISOString().split('T')[0],
+      date: getLocalTodayStr(),
       bibleVerse: testimonyForm.bibleVerse.trim() || undefined,
       category: testimonyForm.category,
       prayerId: linkedPrayerId,

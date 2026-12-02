@@ -51,6 +51,21 @@ function fetchWithTimeout(requestOrUrl, timeoutMs = 6000, cacheMode = 'default')
   });
 }
 
+async function toCleanResponse(response) {
+  if (!response || !response.redirected) return response;
+  try {
+    const body = await response.arrayBuffer();
+    const headers = new Headers(response.headers);
+    return new Response(body, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+  } catch {
+    return response;
+  }
+}
+
 async function cacheAssetBatch(cache, urls, batchSize, timeoutMs, cacheMode) {
   const failed = [];
   for (let i = 0; i < urls.length; i += batchSize) {
@@ -61,7 +76,8 @@ async function cacheAssetBatch(cache, urls, batchSize, timeoutMs, cacheMode) {
         try {
           const response = await fetchWithTimeout(scopedUrl, timeoutMs, cacheMode);
           if (response && response.ok) {
-            await cache.put(scopedUrl, response);
+            const clean = await toCleanResponse(response);
+            await cache.put(scopedUrl, clean);
           } else {
             failed.push(assetPath);
           }
@@ -152,7 +168,7 @@ self.addEventListener('fetch', (event) => {
 
   // Never intercept API calls, explicit version check queries, or Vite dev internals
   if (
-    url.pathname.startsWith('/api/') ||
+    url.pathname.includes('/api/') ||
     url.searchParams.has('check') ||
     url.pathname.includes('/@vite') ||
     url.pathname.includes('/@react-refresh') ||
@@ -165,10 +181,11 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.includes('/src/') || url.pathname.includes('/node_modules/')) {
     event.respondWith(
       fetchWithTimeout(event.request, 2000, 'default')
-        .then((networkResponse) => {
+        .then(async (networkResponse) => {
           if (networkResponse && networkResponse.ok) {
-            const copy = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+            const clean = await toCleanResponse(networkResponse.clone());
+            const cache = await caches.open(CACHE_NAME);
+            await cache.put(event.request, clean);
           }
           return networkResponse;
         })
@@ -184,10 +201,13 @@ self.addEventListener('fetch', (event) => {
         const cachedHtml = await matchOfflineHtml(event.request);
         const networkPromise = fetchWithTimeout(event.request.url, 5000, 'no-store')
           .then(async (networkResponse) => {
-            if (networkResponse && networkResponse.ok) {
+            const ct = networkResponse?.headers?.get('content-type') || '';
+            if (networkResponse && networkResponse.ok && ct.includes('text/html')) {
+              const clean = await toCleanResponse(networkResponse.clone());
               const cache = await caches.open(CACHE_NAME);
-              await cache.put(resolveScopedUrl('./index.html'), networkResponse.clone());
-              await cache.put(event.request.url, networkResponse.clone());
+              await cache.put(resolveScopedUrl('./index.html'), clean.clone());
+              await cache.put(event.request.url, clean);
+              return networkResponse;
             }
             return networkResponse;
           })
@@ -195,12 +215,12 @@ self.addEventListener('fetch', (event) => {
 
         if (cachedHtml && cachedHtml.type !== 'error') {
           event.waitUntil(networkPromise);
-          return cachedHtml;
+          return toCleanResponse(cachedHtml);
         }
 
         const fresh = await networkPromise;
-        if (fresh && fresh.ok) return fresh;
-        return cachedHtml;
+        if (fresh && fresh.ok) return toCleanResponse(fresh);
+        return toCleanResponse(cachedHtml);
       })()
     );
     return;
@@ -212,10 +232,11 @@ self.addEventListener('fetch', (event) => {
       caches.match(event.request, { ignoreSearch: true }).then((cachedResponse) => {
         if (cachedResponse) return cachedResponse;
         return fetchWithTimeout(event.request, 8000, 'default')
-          .then((networkResponse) => {
+          .then(async (networkResponse) => {
             if (networkResponse && networkResponse.ok) {
-              const copy = networkResponse.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+              const clean = await toCleanResponse(networkResponse.clone());
+              const cache = await caches.open(CACHE_NAME);
+              await cache.put(event.request, clean);
             }
             return networkResponse;
           })
@@ -230,19 +251,22 @@ self.addEventListener('fetch', (event) => {
     caches.match(event.request, { ignoreSearch: true }).then((cachedResponse) => {
       if (cachedResponse) {
         fetchWithTimeout(event.request, 3500, 'default')
-          .then((networkResponse) => {
+          .then(async (networkResponse) => {
             if (networkResponse && networkResponse.ok) {
-              caches.open(CACHE_NAME).then((cache) => cache.put(event.request, networkResponse));
+              const clean = await toCleanResponse(networkResponse);
+              const cache = await caches.open(CACHE_NAME);
+              await cache.put(event.request, clean);
             }
           })
           .catch(() => {});
         return cachedResponse;
       }
       return fetchWithTimeout(event.request, 5000, 'default')
-        .then((networkResponse) => {
+        .then(async (networkResponse) => {
           if (networkResponse && networkResponse.ok) {
-            const copy = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy));
+            const clean = await toCleanResponse(networkResponse.clone());
+            const cache = await caches.open(CACHE_NAME);
+            await cache.put(event.request, clean);
           }
           return networkResponse;
         })

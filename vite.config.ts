@@ -39,12 +39,12 @@ function shalomOfflineUniversalPlugin(): Plugin {
         let html = fs.readFileSync(htmlPath, 'utf8');
         // Strip crossorigin from stylesheet links so file:// WebViews load CSS without CORS errors
         html = html.replace(
-          /<link\s+rel="stylesheet"\s+crossorigin\s+href="([^"]+)"\s*>/gi,
-          '<link rel="stylesheet" href="$1">'
+          /<link\s+([^>]*?)\s+crossorigin(?:="[^"]*")?([^>]*?)>/gi,
+          '<link $1$2>'
         );
-        // Convert <script type="module" crossorigin src="..."> into classic deferred script for file:// & HTTP compatibility
+        // Convert <script type="module" ... src="..."> into classic deferred script for file:// & HTTP compatibility
         const moduleScriptMatch = html.match(
-          /<script\s+type="module"\s+crossorigin\s+src="([^"]+)"\s*><\/script>/i
+          /<script\b[^>]*\btype="module"[^>]*\bsrc="([^"]+)"[^>]*><\/script>/i
         );
         if (moduleScriptMatch) {
           const scriptSrc = moduleScriptMatch[1];

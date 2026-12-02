@@ -61,6 +61,7 @@ import {
   setUsageTipsEnabled,
   requestReminderNotificationPermission,
   showLocalReminderNotification,
+  getLocalTodayStr,
 } from '../../services/notifications';
 import {
   hashSecret,
@@ -872,7 +873,7 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
       setBackupLoading(true);
       const jsonBackup = await dbService.exportBackup(includeMediaInBackup);
       const blob = new Blob([jsonBackup], { type: 'application/json' });
-      const fileName = `shalom_sauvegarde_${includeMediaInBackup ? 'complete_' : ''}${new Date().toISOString().split('T')[0]}.json`;
+      const fileName = `shalom_sauvegarde_${includeMediaInBackup ? 'complete_' : ''}${getLocalTodayStr()}.json`;
       await downloadBlobSafe(blob, fileName);
       setRestoreMessage(
         includeMediaInBackup
@@ -2945,7 +2946,19 @@ export const SettingsModule: React.FC<SettingsModuleProps> = ({
                         if ('serviceWorker' in navigator) {
                           const reg = await navigator.serviceWorker.getRegistration();
                           if (reg?.waiting) {
-                            reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+                            await new Promise<void>((resolve) => {
+                              let settled = false;
+                              const done = () => {
+                                if (!settled) {
+                                  settled = true;
+                                  navigator.serviceWorker.removeEventListener('controllerchange', done);
+                                  resolve();
+                                }
+                              };
+                              navigator.serviceWorker.addEventListener('controllerchange', done);
+                              window.setTimeout(done, 1200);
+                              reg.waiting?.postMessage({ type: 'SKIP_WAITING' });
+                            });
                           }
                         }
                         window.location.reload();

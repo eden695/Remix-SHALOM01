@@ -21,6 +21,7 @@ import { Modal } from '../common/Modal';
 import { ConfirmDialog } from '../common/ConfirmDialog';
 import { SocialShareModal } from '../common/SocialShareModal';
 import { SharePayload, normalizeMediaToShareFile } from '../../services/socialShare';
+import { getLocalTodayStr } from '../../services/notifications';
 
 export const PERSONAL_ACTIVITY_TYPES: Array<{ id: CalendarActivityType; label: string; color: string }> = [
   { id: 'priere', label: 'Temps de prière', color: '#1d4ed8' },
@@ -56,12 +57,15 @@ const EventMediaPreview: React.FC<{
     let active = true;
     let objUrl: string | null = null;
     if (blobKey) {
-      dbService.getMediaBlob(blobKey).then((blob) => {
-        if (active && blob && blob.size > 0) {
-          objUrl = URL.createObjectURL(blob);
-          setUrl(objUrl);
-        }
-      });
+      dbService
+        .getMediaBlob(blobKey)
+        .then((blob) => {
+          if (active && blob && blob.size > 0) {
+            objUrl = URL.createObjectURL(blob);
+            setUrl(objUrl);
+          }
+        })
+        .catch(() => {});
     }
     return () => {
       active = false;
@@ -113,7 +117,7 @@ export const UnifiedCalendarModule: React.FC = () => {
   }>({
     title: '',
     activityType: 'priere',
-    date: new Date().toISOString().split('T')[0],
+    date: getLocalTodayStr(),
     time: '07h00',
     location: '',
     description: '',
@@ -223,7 +227,7 @@ export const UnifiedCalendarModule: React.FC = () => {
     setForm({
       title: '',
       activityType: 'priere',
-      date: new Date().toISOString().split('T')[0],
+      date: getLocalTodayStr(),
       time: '07h00',
       location: '',
       description: '',
@@ -400,7 +404,7 @@ export const UnifiedCalendarModule: React.FC = () => {
               const iso = `${year}-${String(month + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
               const dayEvents = unifiedItems.filter((item) => item.date === iso);
               const isSelected = selectedDay === iso;
-              const isToday = iso === new Date().toISOString().split('T')[0];
+              const isToday = iso === getLocalTodayStr();
 
               return (
                 <button

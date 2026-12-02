@@ -21,6 +21,7 @@ interface RecordingContextValue {
   setFinishedRecording: React.Dispatch<React.SetStateAction<FinishedRecording | null>>;
   startAudio: () => Promise<void>;
   startVideo: (videoEl: HTMLVideoElement | null, facing: 'user' | 'environment') => Promise<void>;
+  attachVideoPreview: (videoEl: HTMLVideoElement | null) => void;
   pauseOrResume: () => void;
   switchCamera: () => Promise<'user' | 'environment'>;
   capturePhotoFromVideo: () => Promise<Blob | null>;
@@ -131,6 +132,10 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     []
   );
 
+  const attachVideoPreview = useCallback((videoEl: HTMLVideoElement | null) => {
+    managerRef.current?.attachVideoPreview(videoEl);
+  }, []);
+
   const pauseOrResume = useCallback(() => {
     if (!managerRef.current) return;
     if (recorderState.isPaused) {
@@ -193,6 +198,7 @@ export const RecordingProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         setFinishedRecording,
         startAudio,
         startVideo,
+        attachVideoPreview,
         pauseOrResume,
         switchCamera,
         capturePhotoFromVideo,

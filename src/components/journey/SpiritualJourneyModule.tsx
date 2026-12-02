@@ -18,6 +18,7 @@ import { useShalomDB } from '../../hooks/useShalomDB';
 import { dbService, STORES } from '../../services/db';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useModuleSubView } from '../../contexts/NavigationContext';
+import { getLocalTodayStr } from '../../services/notifications';
 import {
   SpiritualHabitLog,
   SpiritualHabitType,
@@ -37,7 +38,7 @@ export const SpiritualJourneyModule: React.FC = () => {
   const isEn = lang === 'en';
 
   const currentYear = new Date().getFullYear();
-  const todayIso = new Date().toISOString().split('T')[0];
+  const todayIso = getLocalTodayStr();
 
   const [isLogModalOpen, setIsLogModalOpen] = useState(false);
   const [logType, setLogType] = useState<SpiritualHabitType>('priere');
@@ -141,7 +142,7 @@ export const SpiritualJourneyModule: React.FC = () => {
     for (let i = 6; i >= 0; i--) {
       const d = new Date(now);
       d.setDate(now.getDate() - i);
-      const iso = d.toISOString().split('T')[0];
+      const iso = getLocalTodayStr(d);
       const dayLabel = new Intl.DateTimeFormat(isEn ? 'en-US' : 'fr-FR', {
         weekday: 'short',
       }).format(d);

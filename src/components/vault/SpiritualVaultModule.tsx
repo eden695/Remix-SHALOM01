@@ -57,6 +57,7 @@ export const SpiritualVaultModule: React.FC = () => {
     : 'https://books.google.com/?hl=fr';
 
   useEffect(() => {
+    let cancelled = false;
     let activeUrl: string | null = null;
     if (!viewingDoc) {
       setViewingBlobUrl(null);
@@ -71,23 +72,32 @@ export const SpiritualVaultModule: React.FC = () => {
     }
 
     if (viewingDoc.blobKey) {
-      dbService.getMediaBlob(viewingDoc.blobKey).then(async (blob) => {
-        if (!blob) return;
-        if (
-          viewingDoc.mimeType.startsWith('text/') ||
-          viewingDoc.fileName.endsWith('.txt') ||
-          viewingDoc.fileName.endsWith('.md')
-        ) {
-          const txt = await blob.text();
-          setViewingText(txt);
-        } else {
-          activeUrl = URL.createObjectURL(blob);
-          setViewingBlobUrl(activeUrl);
-        }
-      });
+      dbService
+        .getMediaBlob(viewingDoc.blobKey)
+        .then(async (blob) => {
+          if (cancelled || !blob) return;
+          if (
+            viewingDoc.mimeType.startsWith('text/') ||
+            viewingDoc.fileName.endsWith('.txt') ||
+            viewingDoc.fileName.endsWith('.md')
+          ) {
+            const txt = await blob.text();
+            if (!cancelled) setViewingText(txt);
+          } else {
+            const nextUrl = URL.createObjectURL(blob);
+            if (cancelled) {
+              URL.revokeObjectURL(nextUrl);
+              return;
+            }
+            activeUrl = nextUrl;
+            setViewingBlobUrl(nextUrl);
+          }
+        })
+        .catch(() => {});
     }
 
     return () => {
+      cancelled = true;
       if (activeUrl) URL.revokeObjectURL(activeUrl);
     };
   }, [viewingDoc]);
@@ -183,8 +193,11 @@ export const SpiritualVaultModule: React.FC = () => {
 
   const handleBulkSaveToPhone = async () => {
     const targets = vaultDocuments.filter((d) => selectedDocIds.includes(d.id));
-    for (const doc of targets) {
-      await handleSaveDocToPhone(doc);
+    for (let i = 0; i < targets.length; i++) {
+      await handleSaveDocToPhone(targets[i]);
+      if (i < targets.length - 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, 250));
+      }
     }
   };
 

@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 import { useShalomDB } from '../../hooks/useShalomDB';
 import { useLanguage } from '../../contexts/LanguageContext';
-import { getUsageTipsEnabled } from '../../services/notifications';
+import { getUsageTipsEnabled, getLocalTodayStr } from '../../services/notifications';
 import {
   getAppPreferences,
   formatAppDate,
@@ -68,7 +68,7 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   const isMasked = prefs.hideSensitiveOnHome && !revealSensitiveTemp;
 
-  const todayIso = new Date().toISOString().split('T')[0];
+  const todayIso = getLocalTodayStr();
   const todayDow = new Date().getDay();
   const todaysAltar = useMemo(
     () => weeklyAltarDays.find((d) => d.dayOfWeek === todayDow) || null,

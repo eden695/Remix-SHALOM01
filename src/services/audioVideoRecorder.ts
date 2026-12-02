@@ -292,6 +292,17 @@ export class MediaRecordingManager {
     this.compositeAnimFrame = requestAnimationFrame(drawLoop);
   }
 
+  public attachVideoPreview(videoElement: HTMLVideoElement | null): void {
+    this.previewVideoElement = videoElement;
+    if (videoElement && this.videoSourceStream) {
+      if (videoElement.srcObject !== this.videoSourceStream) {
+        videoElement.srcObject = this.videoSourceStream;
+      }
+      videoElement.muted = true;
+      videoElement.play().catch(() => {});
+    }
+  }
+
   public async startVideoRecording(
     videoElement?: HTMLVideoElement | null,
     facingMode: 'user' | 'environment' = 'user'

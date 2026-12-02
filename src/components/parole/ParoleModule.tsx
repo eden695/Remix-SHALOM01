@@ -35,6 +35,7 @@ import { ConfirmDialog } from '../common/ConfirmDialog';
 import { SocialShareModal } from '../common/SocialShareModal';
 import { SharePayload, normalizeMediaToShareFile } from '../../services/socialShare';
 import { downloadBlobSafe } from '../../utils/download';
+import { getLocalTodayStr } from '../../services/notifications';
 
 export const ParoleModule: React.FC = () => {
   const { recordings, reloadData } = useShalomDB();
@@ -50,6 +51,7 @@ export const ParoleModule: React.FC = () => {
     setFinishedRecording,
     startAudio,
     startVideo,
+    attachVideoPreview,
     pauseOrResume,
     switchCamera,
     capturePhotoFromVideo,
@@ -114,12 +116,45 @@ export const ParoleModule: React.FC = () => {
 
   const formatQuota = (mb: number) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} Go` : `${mb} Mo`);
   const videoPreviewRef = useRef<HTMLVideoElement | null>(null);
+  const activePlayIdRef = useRef<string | null>(null);
+  const playingBlobUrlRef = useRef<string | null>(null);
+  const playingPhotoUrlsRef = useRef<string[]>([]);
+
+  useEffect(() => {
+    playingBlobUrlRef.current = playingBlobUrl;
+  }, [playingBlobUrl]);
+
+  useEffect(() => {
+    playingPhotoUrlsRef.current = playingPhotoUrls;
+  }, [playingPhotoUrls]);
 
   useEffect(() => {
     dbService.getStorageEstimate().then((info) => {
       setStorageInfo({ usageMB: info.usageMB, quotaMB: info.quotaMB, persisted: info.persisted });
     });
+    return () => {
+      activePlayIdRef.current = null;
+      if (audioPhotoStreamRef.current) {
+        audioPhotoStreamRef.current.getTracks().forEach((t) => t.stop());
+        audioPhotoStreamRef.current = null;
+      }
+      if (playingBlobUrlRef.current) {
+        URL.revokeObjectURL(playingBlobUrlRef.current);
+      }
+      playingPhotoUrlsRef.current.forEach((u) => URL.revokeObjectURL(u));
+    };
   }, []);
+
+  useEffect(() => {
+    if (isRecordingModalOpen && recorderState.isRecording && captureMethod === 'video') {
+      const timer = window.setTimeout(() => {
+        if (videoPreviewRef.current) {
+          attachVideoPreview(videoPreviewRef.current);
+        }
+      }, 40);
+      return () => window.clearTimeout(timer);
+    }
+  }, [isRecordingModalOpen, recorderState.isRecording, captureMethod, attachVideoPreview]);
 
   const formatSeconds = (sec: number) => {
     const mins = Math.floor(sec / 60);
@@ -278,6 +313,7 @@ export const ParoleModule: React.FC = () => {
   };
 
   const handleStopRecording = async () => {
+    stopAudioPhotoCam();
     try {
       const result = await stopRecording();
       if (!result) {
@@ -392,7 +428,7 @@ export const ParoleModule: React.FC = () => {
         activityGenre: formData.activityGenre,
         bibleVerse: formData.bibleVerse.trim() || undefined,
         notes: formData.notes.trim() || undefined,
-        date: new Date().toISOString().split('T')[0],
+        date: getLocalTodayStr(),
         durationSeconds: finalResult.duration,
         mediaType: finalResult.mediaType,
         mimeType: finalResult.mimeType,
@@ -416,7 +452,20 @@ export const ParoleModule: React.FC = () => {
     }
   };
 
+  const closePlaybackModal = () => {
+    activePlayIdRef.current = null;
+    setPlayingParole(null);
+    setPlaybackError(null);
+    if (playingBlobUrl) URL.revokeObjectURL(playingBlobUrl);
+    setPlayingBlobUrl(null);
+    setPlayingPhotoUrls((prev) => {
+      prev.forEach((u) => URL.revokeObjectURL(u));
+      return [];
+    });
+  };
+
   const handlePlayParole = async (parole: RecordedParole) => {
+    activePlayIdRef.current = parole.id;
     setPlaybackError(null);
     if (playingBlobUrl) {
       URL.revokeObjectURL(playingBlobUrl);
@@ -433,6 +482,10 @@ export const ParoleModule: React.FC = () => {
       for (const pKey of parole.photoBlobKeys) {
         try {
           const pBlob = await dbService.getMediaBlob(pKey);
+          if (activePlayIdRef.current !== parole.id) {
+            urls.forEach((u) => URL.revokeObjectURL(u));
+            return;
+          }
           if (pBlob && pBlob.size > 0) {
             urls.push(URL.createObjectURL(pBlob));
           }
@@ -440,25 +493,38 @@ export const ParoleModule: React.FC = () => {
           // ignore
         }
       }
+      if (activePlayIdRef.current !== parole.id) {
+        urls.forEach((u) => URL.revokeObjectURL(u));
+        return;
+      }
       setPlayingPhotoUrls(urls);
     }
 
     if (!parole.blobKey) {
-      setPlaybackError('Aucun fichier audio ou vidéo associé à cette fiche.');
+      if (activePlayIdRef.current === parole.id) {
+        setPlaybackError('Aucun fichier audio ou vidéo associé à cette fiche.');
+      }
       return;
     }
 
     try {
       const blob = await dbService.getMediaBlob(parole.blobKey);
+      if (activePlayIdRef.current !== parole.id) return;
       if (!blob || blob.size === 0) {
         setPlaybackError("Le fichier média n'a pas été trouvé dans le stockage local.");
         return;
       }
       const typedBlob = blob.type ? blob : new Blob([blob], { type: parole.mimeType || 'audio/webm' });
       const url = URL.createObjectURL(typedBlob);
+      if (activePlayIdRef.current !== parole.id) {
+        URL.revokeObjectURL(url);
+        return;
+      }
       setPlayingBlobUrl(url);
     } catch {
-      setPlaybackError('Erreur lors du chargement du fichier média.');
+      if (activePlayIdRef.current === parole.id) {
+        setPlaybackError('Erreur lors du chargement du fichier média.');
+      }
     }
   };
 
@@ -1331,15 +1397,7 @@ export const ParoleModule: React.FC = () => {
       {playingParole && (
         <Modal
           isOpen={!!playingParole}
-          onClose={() => {
-            setPlayingParole(null);
-            if (playingBlobUrl) URL.revokeObjectURL(playingBlobUrl);
-            setPlayingBlobUrl(null);
-            setPlayingPhotoUrls((prev) => {
-              prev.forEach((u) => URL.revokeObjectURL(u));
-              return [];
-            });
-          }}
+          onClose={closePlaybackModal}
           title={playingParole.title}
           subtitle={`Par ${playingParole.speaker} · ${playingParole.date}`}
         >
@@ -1435,15 +1493,7 @@ export const ParoleModule: React.FC = () => {
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  setPlayingParole(null);
-                  if (playingBlobUrl) URL.revokeObjectURL(playingBlobUrl);
-                  setPlayingBlobUrl(null);
-                  setPlayingPhotoUrls((prev) => {
-                    prev.forEach((u) => URL.revokeObjectURL(u));
-                    return [];
-                  });
-                }}
+                onClick={closePlaybackModal}
                 className="px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 rounded-xl"
               >
                 Fermer
